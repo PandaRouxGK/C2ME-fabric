@@ -33,12 +33,15 @@ import net.minecraft.util.math.ChunkPos;
 import net.minecraft.world.storage.StorageKey;
 import net.minecraft.world.storage.VersionedChunkStorage;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Redirect;
 
 import java.nio.file.Path;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.function.Function;
 
 @Mixin(ServerChunkLoadingManager.class)
 public abstract class MixinThreadedAnvilChunkStorage extends VersionedChunkStorage implements ChunkHolder.PlayersWatchingChunkProvider {
@@ -52,13 +55,11 @@ public abstract class MixinThreadedAnvilChunkStorage extends VersionedChunkStora
     /**
      * @author ishland
      * @reason skip datafixer if possible, also remove one layer of scheduling
+     * Redirect instead of overwriting the method so other mods can still inject into it
      */
-    @Overwrite
-    private CompletableFuture<Optional<NbtCompound>> getUpdatedChunkNbt(ChunkPos chunkPos) {
-//        return this.getNbt(chunkPos).thenApplyAsync(nbt -> nbt.map(this::updateChunkNbt), Util.getMainWorkerExecutor());
-        // Keep the call owner as ServerChunkLoadingManager so other mods' wrap operations
-        // on ServerChunkLoadingManager#getNbt still find their target.
-        return ((ServerChunkLoadingManager) (Object) this).getNbt(chunkPos).thenApply(nbt -> {
+    @Redirect(method = "getUpdatedChunkNbt", at = @At(value = "INVOKE", target = "Ljava/util/concurrent/CompletableFuture;thenApplyAsync(Ljava/util/function/Function;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/CompletableFuture;"))
+    private CompletableFuture<Optional<NbtCompound>> c2me$skipDatafixer(CompletableFuture<Optional<NbtCompound>> future, Function<Optional<NbtCompound>, Optional<NbtCompound>> function, Executor executor) {
+        return future.thenApply(nbt -> {
             if (nbt.isPresent()) {
                 final NbtCompound compound = nbt.get();
                 if (NbtHelper.getDataVersion(compound, -1) != SharedConstants.getGameVersion().dataVersion().id()) {
