@@ -56,7 +56,9 @@ public abstract class MixinThreadedAnvilChunkStorage extends VersionedChunkStora
     @Overwrite
     private CompletableFuture<Optional<NbtCompound>> getUpdatedChunkNbt(ChunkPos chunkPos) {
 //        return this.getNbt(chunkPos).thenApplyAsync(nbt -> nbt.map(this::updateChunkNbt), Util.getMainWorkerExecutor());
-        return this.getNbt(chunkPos).thenApply(nbt -> {
+        // Keep the call owner as ServerChunkLoadingManager so other mods' wrap operations
+        // on ServerChunkLoadingManager#getNbt still find their target.
+        return ((ServerChunkLoadingManager) (Object) this).getNbt(chunkPos).thenApply(nbt -> {
             if (nbt.isPresent()) {
                 final NbtCompound compound = nbt.get();
                 if (NbtHelper.getDataVersion(compound, -1) != SharedConstants.getGameVersion().dataVersion().id()) {
